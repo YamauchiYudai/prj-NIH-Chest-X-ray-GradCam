@@ -12,10 +12,9 @@ reviews:
       - "WIP"
       - "DO NOT MERGE"
       - "Draft"
-
-  # 特定のラベルを持つPRのみレビューする場合の設定（空の場合は全てレビュー）
-  # limit_reviews_by_label:
-  #   - "!skip-coderabbit"
+    # 特定のラベルを持つPRのみレビューする場合の設定（空の場合は全てレビュー）
+    labels:
+      - "!skip-coderabbit"
 
   # PRの概要要約の生成
   high_level_summary: true
