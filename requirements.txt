@@ -10,3 +10,5 @@ opencv-python-headless
 pydicom
 tensorboard
 tqdm
+optuna
+hydra-optuna-sweeper

@@ -76,9 +76,9 @@ def main(cfg: DictConfig) -> None:
     # --- 4. Training ---
     print("\nStarting training...")
     # train_model returns the model with best weights loaded (on train_device)
-    # It also saves 'best_model.pth'
+    # and the best validation accuracy. It also saves 'best_model.pth'
     cwd = os.getcwd()
-    train_model(
+    model, best_acc = train_model(
         model, 
         criterion, 
         optimizer, 
@@ -143,6 +143,7 @@ def main(cfg: DictConfig) -> None:
         print(f"\n[Error] Failed to generate Grad-CAM: {e}")
 
     print(f"\nExecution finished. Check the output directory: {os.getcwd()}")
+    return best_acc
 
 
 if __name__ == "__main__":

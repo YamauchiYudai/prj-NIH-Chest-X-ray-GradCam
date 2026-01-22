@@ -124,4 +124,4 @@ def train_model(
     model.load_state_dict(best_model_wts)
     
     writer.close()
-    return model
+    return model, best_acc
