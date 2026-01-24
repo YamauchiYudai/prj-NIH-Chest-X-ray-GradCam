@@ -3,12 +3,13 @@
 ## 概要 (Overview)
 本プロジェクトは、NIH Chest X-ray データセットを用いて胸部X線画像の病変分類（マルチラベル分類）を行い、Grad-CAM (Gradient-weighted Class Activation Mapping) を用いてモデルの判断根拠を可視化するアプリケーションです。
 
-Docker環境で完結し、Hydraを用いた柔軟な実験構成管理、TensorBoardによる学習モニタリングをサポートしています。
+Docker環境で完結し、Hydraを用いた柔軟な実験構成管理、TensorBoardによる学習モニタリング、および **Optunaによるハイパーパラメータ自動最適化** をサポートしています。
 
 ## 特徴 (Features)
 *   **マルチモデル対応**: ResNet50, DenseNet121, EfficientNetなどを設定ファイルで切り替え可能。
 *   **Grad-CAM 可視化**: 学習済みモデルが画像のどこに注目しているかをヒートマップで表示。
 *   **実験管理 (Hydra)**: パラメータ（エポック数、学習率、モデル種別など）をコマンドラインから簡単に変更・管理。
+*   **自動最適化 (Optuna)**: 最適な学習率やバッチサイズを自動探索。
 *   **再現性**: Dockerコンテナにより、環境差異を排除した実行が可能。
 
 ## ディレクトリ構造
@@ -18,6 +19,7 @@ prj-VinDRCXR-GradCam/
 ├── conf/                   # Hydra設定ファイル (config.yaml, model/*.yaml, dataset/*.yaml)
 ├── data/                   # データセット格納場所 (NIH Chest X-ray images & CSV)
 ├── outputs/                # 学習結果の出力先 (ログ、モデル重み、Grad-CAM画像)
+├── multirun/               # Optunaスイープ（複数試行）の結果出力先
 ├── src/                    # ソースコード
 │   ├── data/               # データ読み込み・前処理
 │   ├── models/             # モデル定義
@@ -26,14 +28,13 @@ prj-VinDRCXR-GradCam/
 ├── Dockerfile              # Docker環境定義
 ├── docker-compose.yml      # コンテナ構成
 ├── main.py                 # 学習・評価・可視化のメインスクリプト
-├── verify_pipeline.py      # 動作確認用スクリプト (Smoke Test)
+├── verify_pipeline.py      # 動作確認用スクリプト (Legacy)
 └── requirements.txt        # Python依存ライブラリ
 ```
 
 ## 前提条件 (Prerequisites)
 *   **Docker Desktop**: インストール済みであること。
 *   **データセット**: NIH Chest X-ray Dataset を `data/` ディレクトリに配置済みであること。
-    *   `data/images_001` 〜 `data/images_012` および `train_val_list.txt`, `test_list.txt` 等が存在する状態。
 
 ## 使い方 (Usage)
 
@@ -45,95 +46,67 @@ docker compose build
 docker compose up -d
 ```
 
-### 2. 開発用テスト (Development Test)
-開発用の統合テスト（Smoke Test）を実行します。このテストはダミーデータを `src/test/test_data` に自動生成し、学習パイプライン全体がエラーなく動作することを確認します。GitHub ActionsのCIでも実行されます。
+### 2. テストの実行 (Testing)
+本プロジェクトには、パイプラインの健全性を確認するための複数のテスト方法があります。
+
+#### 2.1. 開発用統合テスト (Smoke Test) **【推奨】**
+ダミーデータを自動生成し、学習・推論・可視化・Pickle化など、パイプライン全体がエラーなく動作するかを短時間で検証します。コード変更後は必ず実行してください。
 
 ```bash
 docker compose run --rm app python -m src.test.test_main
 ```
 
-### 3. 動作確認 (Legacy Smoke Test)
-少量のデータを使ってパイプライン全体（読み込み→推論→Grad-CAM）が正常に動くか確認します。
-GPUがない環境でも動作します。
+#### 2.2. ハイパーパラメータ最適化の動作テスト
+Optunaによる最適化機能が正しく動作するかを確認する場合、以下のコマンドで小規模なスイープを実行します。
 
 ```bash
-docker compose exec app python verify_pipeline.py
+docker compose run --rm app python main.py -m hydra.sweeper.n_trials=2 hydra.sweeper.n_jobs=1 epochs=1 dataset.batch_size=2 dataset.num_workers=0 dataset.data_dir=src/test/test_data
 ```
-*   成功すると `Verification Completed` と表示され、ルートディレクトリに `verification_result.png` が生成されます。
 
-### 4. モデルの学習 (Training)
-データセット全体を使って学習を実行します。デフォルトでは `resnet50` を使用し、テストセットでの評価とGrad-CAM生成まで行います。
+### 3. モデルの学習 (Training)
+データセット全体を使って通常の学習（シングルラン）を実行します。
 
 ```bash
 docker compose exec app python main.py
 ```
 
-#### 4.1. 学習の高速化 (Optional)
-画像の読み込み（I/O）時間を短縮するため、事前にデータをPickle化してメモリに展開してから学習することができます。
+### 4. ハイパーパラメータ最適化 (Hyperparameter Optimization)
+Optunaを使用して、最適なパラメータを自動探索します。`-m` (multirun) フラグを付けることで有効になります。
 
-1.  **前処理（初回のみ）**: 画像をリサイズしてPickleファイルに変換します。
-    ```bash
-    docker compose run --rm app python -m src.preprocessing.create_picklefiles
-    ```
-2.  **高速学習の実行**: `dataset.use_pickle=true` を指定します。
-    ```bash
-    docker compose exec app python main.py dataset.use_pickle=true
-    ```
+```bash
+docker compose exec app python main.py -m
+```
+実行すると、`conf/config.yaml` で定義された探索空間（学習率など）に基づいて複数の試行が行われます。
 
-#### パラメータの変更
-Hydraの機能により、コマンドライン引数で設定を上書きできます。
+#### 最適化パラメータの変更
+探索空間や試行回数をコマンドラインから上書きできます。
 
-*   **エポック数を変更**:
-    ```bash
-    docker compose exec app python main.py epochs=10
-    ```
-*   **モデルを変更** (`densenet121`):
-    ```bash
-    docker compose exec app python main.py model=densenet121
-    ```
-*   **バッチサイズを変更**:
-    ```bash
-    docker compose exec app python main.py dataset.batch_size=64
-    ```
+```bash
+# 試行回数を50回にし、モデルをDenseNetに変更して探索
+docker compose exec app python main.py -m hydra.sweeper.n_trials=50 model=densenet121
+```
 
-### 4. 学習状況のモニタリング (TensorBoard)
-学習中のLossやAccuracyの推移をリアルタイムで確認できます。
+### 5. 学習の高速化 (Optional)
+画像を事前にPickle化してI/Oを高速化します。
 
-#### 起動コマンド
-コンテナが既に起動している場合（`docker compose up -d` 済み）、以下のコマンドでTensorBoardを立ち上げます。
+```bash
+# 1. 前処理
+docker compose run --rm app python -m src.preprocessing.create_picklefiles
+
+# 2. 高速学習実行
+docker compose exec app python main.py dataset.use_pickle=true
+```
+
+### 6. モニタリング (TensorBoard)
+学習中のLossやAccuracyを確認します。
 
 ```bash
 docker compose exec app tensorboard --logdir outputs --host 0.0.0.0
 ```
-
-*   **ブラウザでアクセス**: [http://localhost:6006](http://localhost:6006)
-*   `--logdir outputs`: 過去の実験を含むすべてのログ (`outputs/` 以下) を読み込みます。
-
-#### よくあるエラー: "Bind for 0.0.0.0:6006 failed"
-もし `docker compose run ...` を使用して以下のようなエラーが出た場合：
-`Error response from daemon: ... Bind for 0.0.0.0:6006 failed: port is already allocated`
-
-**原因**: `docker compose up -d` で起動したメインのコンテナが既にポート `6006` を使用しているため、新しいコンテナで同じポートを使おうとして競合しています。
-
-**解決策**:
-上記の `docker compose exec` コマンドを使用してください。既存のコンテナ内部でTensorBoardプロセスを起動するため、ポート競合が発生しません。
-
-### 5. 推論と可視化 (Inference & Grad-CAM)
-`main.py` の実行完了時、以下の処理が自動で行われます。
-
-1.  **テストセット評価**: テストデータのAccuracy（Binary Accuracy）を表示。
-2.  **Grad-CAM生成**:
-    *   `gradcam_grid_{model_name}.png`: テスト画像からランダムに生成した可視化結果一覧。
-    *   `gradcam_{Pathology}.png`: 各病変クラスごとの代表的な可視化結果。
-
-これらは実行時の出力ディレクトリ（`outputs/YYYY-MM-DD/HH-MM-SS/`）内に保存されます。TensorBoardのログや `best_model.pth` も同ディレクトリ内に保存されます。
+ブラウザで [http://localhost:6006](http://localhost:6006) にアクセスしてください。Optunaによるスイープ結果（`multirun/` ディレクトリ）を確認したい場合は、`--logdir multirun` と指定するか、親ディレクトリを指定してください。
 
 ---
 
-## 補足: 単一画像の推論
-(開発中機能) `predict.py` を使用して、特定の画像ファイルに対する推論を行うことも可能です。
-
-```bash
-# 例: 学習済みモデルのパスと設定フォルダを指定して実行
-docker compose exec app python predict.py outputs/YYYY-MM-DD/HH-MM-SS/best_model.pth data/images_001/images/00000001_000.png --config_path outputs/YYYY-MM-DD/HH-MM-SS/
-```
+## 補足
+*   **Legacy Smoke Test**: `docker compose exec app python verify_pipeline.py` は古い検証スクリプトですが、簡易確認には利用可能です。
+*   **単一画像推論**: `predict.py` は開発中の機能です。

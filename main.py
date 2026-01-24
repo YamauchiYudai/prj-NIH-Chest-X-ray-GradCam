@@ -36,7 +36,7 @@ def resolve_device(device_cfg: str) -> torch.device:
     return torch.device(device_cfg)
 
 @hydra.main(version_base=None, config_path="conf", config_name="config")
-def main(cfg: DictConfig) -> None:
+def main(cfg: DictConfig) -> float:
     """
     Main entry point for training, evaluation, and visualization.
     """
@@ -61,7 +61,7 @@ def main(cfg: DictConfig) -> None:
     except (FileNotFoundError, ValueError) as e:
         print(f"\n[Error] Could not load data: {e}")
         print("\nPlease ensure the dataset is downloaded and the `data_dir` in `conf/dataset/nih_chest_x_ray.yaml` is correct.")
-        return # Exit gracefully
+        return 0.0 # Return a penalty score for optimization
 
     # --- 2. Get Model (for Training) ---
     print(f"\nLoading model for training: {cfg.model.name}")
@@ -76,9 +76,9 @@ def main(cfg: DictConfig) -> None:
     # --- 4. Training ---
     print("\nStarting training...")
     # train_model returns the model with best weights loaded (on train_device)
-    # It also saves 'best_model.pth'
+    # and the best validation accuracy. It also saves 'best_model.pth'
     cwd = os.getcwd()
-    train_model(
+    model, best_acc = train_model(
         model, 
         criterion, 
         optimizer, 
@@ -104,7 +104,7 @@ def main(cfg: DictConfig) -> None:
         best_model.load_state_dict(state_dict)
     except FileNotFoundError:
         print(f"Error: '{model_path}' not found. Training might have failed or not improved.")
-        return
+        return 0.0 # Return a penalty score for optimization
 
     best_model.eval()
     test_correct_bits = 0
@@ -143,6 +143,7 @@ def main(cfg: DictConfig) -> None:
         print(f"\n[Error] Failed to generate Grad-CAM: {e}")
 
     print(f"\nExecution finished. Check the output directory: {os.getcwd()}")
+    return best_acc
 
 
 if __name__ == "__main__":
