@@ -36,7 +36,7 @@ def resolve_device(device_cfg: str) -> torch.device:
     return torch.device(device_cfg)
 
 @hydra.main(version_base=None, config_path="conf", config_name="config")
-def main(cfg: DictConfig) -> None:
+def main(cfg: DictConfig) -> float:
     """
     Main entry point for training, evaluation, and visualization.
     """
