@@ -61,7 +61,7 @@ def main(cfg: DictConfig) -> float:
     except (FileNotFoundError, ValueError) as e:
         print(f"\n[Error] Could not load data: {e}")
         print("\nPlease ensure the dataset is downloaded and the `data_dir` in `conf/dataset/nih_chest_x_ray.yaml` is correct.")
-        return # Exit gracefully
+        return 0.0 # Return a penalty score for optimization
 
     # --- 2. Get Model (for Training) ---
     print(f"\nLoading model for training: {cfg.model.name}")
@@ -104,7 +104,7 @@ def main(cfg: DictConfig) -> float:
         best_model.load_state_dict(state_dict)
     except FileNotFoundError:
         print(f"Error: '{model_path}' not found. Training might have failed or not improved.")
-        return
+        return 0.0 # Return a penalty score for optimization
 
     best_model.eval()
     test_correct_bits = 0
